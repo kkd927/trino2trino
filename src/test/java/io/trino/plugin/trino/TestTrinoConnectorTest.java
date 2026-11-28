@@ -13,7 +13,13 @@
  */
 package io.trino.plugin.trino;
 
+import io.opentelemetry.api.OpenTelemetry;
 import io.trino.Session;
+import io.trino.jdbc.TrinoResultSet;
+import io.trino.plugin.jdbc.BaseJdbcConfig;
+import io.trino.plugin.jdbc.ConnectionFactory;
+import io.trino.plugin.jdbc.credential.StaticCredentialProvider;
+import io.trino.spi.QueryId;
 import io.trino.sql.planner.plan.FilterNode;
 import io.trino.testing.DistributedQueryRunner;
 import io.trino.testing.MaterializedResult;
@@ -25,8 +31,11 @@ import org.junit.jupiter.api.Test;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.List;
+import java.util.Optional;
 
 import static io.trino.testing.TestingNames.randomNameSuffix;
 import static io.trino.testing.TestingSession.testSessionBuilder;
@@ -276,6 +285,35 @@ class TestTrinoConnectorTest
     // =========================================================================
     // Architectural overrides -- federation SQL/format differences
     // =========================================================================
+
+    @Test
+    void testRemoteQuerySource()
+            throws SQLException
+    {
+        assertRemoteQuerySource("", null, "trino-trino");
+        assertRemoteQuerySource("?source=my-app", null, "my-app");
+        assertRemoteQuerySource("?applicationNamePrefix=batch-", null, "batch-");
+        assertRemoteQuerySource("?applicationNamePrefix=batch-&source=my-app", null, "my-app");
+        assertRemoteQuerySource("?applicationNamePrefix=batch-", "reader", "batch-reader");
+    }
+
+    private void assertRemoteQuerySource(String parameters, String applicationName, String expectedSource)
+            throws SQLException
+    {
+        String url = "jdbc:trino://localhost:" + remoteRunner.getCoordinator().getBaseUrl().getPort() + "/memory" + parameters;
+        try (ConnectionFactory factory = TrinoClientModule.getConnectionFactory(
+                new BaseJdbcConfig().setConnectionUrl(url),
+                new StaticCredentialProvider(Optional.of("test"), Optional.empty()),
+                OpenTelemetry.noop());
+                Connection connection = factory.openConnection(getSession().toConnectorSession());
+                Statement statement = connection.createStatement()) {
+            connection.setClientInfo("ApplicationName", applicationName);
+            try (ResultSet result = statement.executeQuery("SELECT 1")) {
+                QueryId queryId = QueryId.valueOf(result.unwrap(TrinoResultSet.class).getQueryId());
+                assertThat(remoteRunner.getCoordinator().getQueryManager().getQuerySession(queryId).getSource()).contains(expectedSource);
+            }
+        }
+    }
 
     @Test
     void testRemoteServerOfTheLocalVersionReceivesTheFullList()

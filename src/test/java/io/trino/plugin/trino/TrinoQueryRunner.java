@@ -233,7 +233,7 @@ public final class TrinoQueryRunner
                     localRunner.createCatalog(
                             "remote_tpch",
                             "trino",
-                            createConnectorProperties("jdbc:trino://localhost:" + remotePort + "/tpch"));
+                            createConnectorProperties("jdbc:trino://localhost:" + remotePort + "/tpch?source=remote_tpch"));
                 }
 
                 if (withStatisticsDisabledCatalog) {

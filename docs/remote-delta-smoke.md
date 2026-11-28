@@ -27,6 +27,8 @@ It verifies:
 
 - metadata visibility through `SHOW`/`information_schema`
 - basic Delta table reads
+- the default and configured JDBC source, client info, tags, and trace token on
+  a remote Delta query identified by its local query ID in the SQL comment
 - decimal, date, array, map, row, and high-precision decimal values
 - partition predicate filtering
 - local-to-remote federation joins
@@ -50,6 +52,9 @@ Run the smoke test:
 ```bash
 testing/remote-delta-smoke/run.sh
 ```
+
+The script checks query history with the local `jq` command when available
+and uses the `ghcr.io/jqlang/jq:1.8.2` Docker image otherwise.
 
 The script tears down the Docker Compose stack by default. Keep the stack
 running for inspection with:
