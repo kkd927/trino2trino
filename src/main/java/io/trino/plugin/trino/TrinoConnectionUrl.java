@@ -15,35 +15,37 @@ package io.trino.plugin.trino;
 
 import java.net.URI;
 import java.util.Arrays;
-import java.util.List;
+import java.util.Properties;
+import java.util.regex.Pattern;
 
 import static java.util.Objects.requireNonNullElse;
 
 final class TrinoConnectionUrl
 {
     private static final String JDBC_PREFIX = "jdbc:trino://";
+    private static final Pattern CATALOG_PATH = Pattern.compile("/[^/]+(?:/[^/]+)?/?");
 
     private TrinoConnectionUrl() {}
 
-    static void validate(String connectionUrl)
-    {
-        List<String> pathSegments = parsePathSegments(connectionUrl);
-        if (pathSegments.isEmpty()) {
-            throw new IllegalArgumentException("connection-url must include a remote catalog in the path: jdbc:trino://host:port/catalog[/schema]");
-        }
-        if (pathSegments.size() > 2) {
-            throw new IllegalArgumentException("connection-url may include only a remote catalog and optional schema: jdbc:trino://host:port/catalog[/schema]");
-        }
-    }
-
-    private static List<String> parsePathSegments(String connectionUrl)
+    static Properties getConnectionProperties(String connectionUrl)
     {
         if (connectionUrl == null || !connectionUrl.startsWith(JDBC_PREFIX)) {
             throw new IllegalArgumentException("connection-url must be a Trino JDBC URL with a remote catalog: jdbc:trino://host:port/catalog[/schema]");
         }
-        URI uri = URI.create("trino://" + connectionUrl.substring(JDBC_PREFIX.length()));
-        return Arrays.stream(requireNonNullElse(uri.getPath(), "").split("/"))
-                .filter(segment -> !segment.isEmpty())
-                .toList();
+        URI uri = URI.create(connectionUrl.substring("jdbc:".length()));
+        if (uri.getHost() == null) {
+            throw new IllegalArgumentException("connection-url must include a remote host");
+        }
+        if (!CATALOG_PATH.matcher(uri.getPath()).matches()) {
+            throw new IllegalArgumentException("connection-url must include a remote catalog and optional schema: jdbc:trino://host:port/catalog[/schema]");
+        }
+
+        Properties properties = new Properties();
+        // The JDBC driver splits the decoded query and rejects properties supplied both ways.
+        if (Arrays.stream(requireNonNullElse(uri.getQuery(), "").split("&"))
+                .noneMatch(parameter -> parameter.startsWith("source=") || parameter.startsWith("applicationNamePrefix="))) {
+            properties.setProperty("source", "trino-trino");
+        }
+        return properties;
     }
 }

@@ -126,6 +126,32 @@ assert_query_not_contains() {
   fi
 }
 
+query_history() {
+  local service="$1"
+  shift
+  local jq_command=(jq)
+  if ! command -v jq >/dev/null 2>&1; then
+    jq_command=(docker run --rm -i ghcr.io/jqlang/jq:1.8.2)
+  fi
+  compose exec -T "${service}" curl -fsS -H 'X-Trino-User: trino' http://localhost:8080/v1/query |
+    "${jq_command[@]}" "$@"
+}
+
+assert_remote_session() {
+  local catalog="$1"
+  local expected="$2"
+  local sql="SELECT CAST(sum(totalprice) AS VARCHAR) FROM ${catalog}.smoke.orders WHERE ds = '2026-01-01'"
+  local query_id
+  assert_query_equals "131.75" "${sql}"
+  query_id="$(query_history trino-local-delta -er --arg sql "${sql}" '
+    first(.[] | select(.query == $sql and .state == "FINISHED") | .queryId) // error("Missing local query: \($sql)")')"
+  # With JDBC prepared statements the SQL comment is preserved in the remote PREPARE text.
+  query_history trino-remote-delta -e --arg comment "/*local_query_id=${query_id}*/" --argjson expected "${expected}" '
+    [.[] | select(.state == "FINISHED" and (.query | contains($comment)))
+         | .session | {source, clientInfo, clientTags, traceToken}] | unique
+    | if . == [$expected] then true else error("Unexpected remote session for \($comment): \(.)") end' >/dev/null
+}
+
 echo "Starting remote Delta smoke stack"
 compose_touched=true
 compose down -v --remove-orphans >/dev/null 2>&1 || true
@@ -150,7 +176,8 @@ assert_query_contains $'totalprice\tdecimal(18,2)' "DESCRIBE remote_delta.smoke.
 assert_query_contains $'orderdate\tdate' "DESCRIBE remote_delta.smoke.orders"
 assert_query_equals "3" "SELECT count(*) FROM remote_delta.smoke.customers"
 assert_query_equals "4" "SELECT count(*) FROM remote_delta.smoke.orders"
-assert_query_equals "131.75" "SELECT CAST(sum(totalprice) AS VARCHAR) FROM remote_delta.smoke.orders WHERE ds = '2026-01-01'"
+assert_remote_session remote_delta_default '{"source":"trino-trino","clientInfo":null,"clientTags":[],"traceToken":null}'
+assert_remote_session remote_delta '{"source":"delta-smoke","clientInfo":"delta-reader","clientTags":["batch"],"traceToken":"smoke-trace"}'
 assert_query_equals "2" "SELECT count(*) FROM remote_delta.smoke.orders WHERE ds = '2026-01-01'"
 assert_query_equals "orderkey:bigint,custkey:bigint,totalprice:decimal(18,2),orderdate:date,status:varchar,ds:varchar" "SELECT array_join(array_agg(column_name || ':' || data_type ORDER BY ordinal_position), ',') FROM remote_delta.information_schema.columns WHERE table_schema = 'smoke' AND table_name = 'orders'"
 assert_query_equals "2	gold	7	12345678901234567890.1234" "SELECT cardinality(tags), element_at(attrs, 'tier'), detail.qty, CAST(large_amount AS VARCHAR) FROM remote_delta.smoke.complex_types WHERE id = 1"

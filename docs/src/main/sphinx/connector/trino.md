@@ -28,6 +28,10 @@ Append `?SSL=true` for TLS connections:
 connection-url=jdbc:trino://remote-host:443/catalog_name?SSL=true
 ```
 
+The remote query source defaults to `trino-trino`. Set `source` or
+`applicationNamePrefix` in `connection-url` to override it. If both are set,
+`source` takes precedence.
+
 ### Configuration properties
 
 ```{eval-rst}

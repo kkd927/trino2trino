@@ -37,7 +37,6 @@ import io.trino.spi.connector.ConnectorAccessControl;
 import io.trino.spi.function.table.ConnectorTableFunction;
 
 import java.sql.SQLException;
-import java.util.Properties;
 
 import static com.google.inject.multibindings.Multibinder.newSetBinder;
 import static com.google.inject.multibindings.OptionalBinder.newOptionalBinder;
@@ -71,19 +70,10 @@ public class TrinoClientModule
     public static ConnectionFactory getConnectionFactory(BaseJdbcConfig config, CredentialProvider credentialProvider, OpenTelemetry openTelemetry)
             throws SQLException
     {
-        validateConnectionUrl(config.getConnectionUrl());
-
-        Properties connectionProperties = new Properties();
-        connectionProperties.setProperty("source", "trino-trino");
-
-        return DriverConnectionFactory.builder(new TrinoDriver(), config.getConnectionUrl(), credentialProvider)
-                .setConnectionProperties(connectionProperties)
+        String connectionUrl = config.getConnectionUrl();
+        return DriverConnectionFactory.builder(new TrinoDriver(), connectionUrl, credentialProvider)
+                .setConnectionProperties(TrinoConnectionUrl.getConnectionProperties(connectionUrl))
                 .setOpenTelemetry(openTelemetry)
                 .build();
-    }
-
-    private static void validateConnectionUrl(String connectionUrl)
-    {
-        TrinoConnectionUrl.validate(connectionUrl);
     }
 }
